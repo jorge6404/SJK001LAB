@@ -78,13 +78,13 @@ flowchart LR
 
 El controlador completo se resume en dos ecuaciones:
 
-$$
+```math
 w = \underbrace{K_{PP}\,\min(v, V_{PP,max})\,e_{sup}}_{\text{pure pursuit}} \;+\; \underbrace{k_p\,e}_{\text{P}} \;+\; \underbrace{k_d\,D}_{\text{D}}
-$$
+```
 
-$$
+```math
 v_{obj} = \max\left(V_{min},\; V_{max} - K_V\,|e| - K_{V,sup}\,|e_{sup}|\right)
-$$
+```
 
 donde $e = 320 - c_X$ es el error de la imagen completa y $e_{sup} = 320 - c_{X,sup}$ el error de la franja de anticipación.
 
@@ -118,38 +118,38 @@ La velocidad objetivo baja cuanto mayores son los errores. El peso grande está 
 La velocidad se actualiza de forma asimétrica:
 
 - **Frenada inmediata**: si $v_{obj} < v$, se aplica directamente. Hay que reducir antes de entrar en la curva.
-- **Aceleración progresiva**: si $v_{obj} > v$, se acerca con un filtro de primer orden, $v \leftarrow 0.8\,v + 0.2\,v_{obj}$, con una constante de tiempo de unos 0,2 s a 22 fps.
-- **Sin acelerar en plena curva**: si $|e| \geq$ `ERR_ACEL` (240 px), la línea está casi en el borde de la imagen y el coche sigue girando. En ese caso mantengo la velocidad aunque la franja lejana ya parezca recta. Sin esta condición, el coche aceleraba en mitad de la curva, volvía a frenar y entraba en una oscilación de dientes de sierra que lo sacaba de la pista.
+- **Aceleración progresiva**: si $v_{obj} > v$, se acerca con un filtro de primer orden, $`v \leftarrow 0.8\,v + 0.2\,v_{obj}`$, con una constante de tiempo de unos 0,2 s a 22 fps.
+- **Sin acelerar en plena curva**: si $`\lvert e\rvert \geq`$ `ERR_ACEL` (240 px), la línea está casi en el borde de la imagen y el coche sigue girando. En ese caso mantengo la velocidad aunque la franja lejana ya parezca recta. Sin esta condición, el coche aceleraba en mitad de la curva, volvía a frenar y entraba en una oscilación de dientes de sierra que lo sacaba de la pista.
 
 ### 2.6 Ganancias escaladas con la velocidad
 
-$$
+```math
 k_p = KP_{REF}\,\frac{V_{REF}}{v}, \qquad k_d = KD_{REF}\,\frac{V_{REF}}{v}
-$$
+```
 
 A más velocidad, el mismo giro produce un desplazamiento lateral mayor, así que reduzco las ganancias del PD en proporción inversa a la velocidad. Las ganancias de referencia están definidas para $V_{REF} = 10$.
 
 ### 2.7 Derivada limitada
 
-$$
-D = \operatorname{clip}(e_k - e_{k-1},\; -D_{max},\; D_{max})
-$$
+```math
+D = \mathrm{clip}(e_k - e_{k-1},\; -D_{max},\; D_{max})
+```
 
 Al entrar en una curva rápida, el centroide de la imagen completa puede saltar 250 px de un frame al siguiente. Sin límite, ese salto se convertía en un pico de giro de más de 1 rad/s solo del término derivativo, que provocaba un sobregiro. Con el límite de ±100 px, el término D sigue amortiguando, pero sin esos picos.
 
 ### 2.8 Control de giro: pure pursuit + PD
 
-**Pure pursuit (término principal).** Para seguir una curva de radio $R$ a velocidad $v$, el coche necesita girar con $w = v/R$. Si el giro saliera solo de un proporcional, $w = k_p\,e$, el error necesario para tomar la curva sería $e = v/(k_p R)$: crece con la velocidad, y en las curvas cerradas acaba superando el ancho de la imagen.
+**Pure pursuit (término principal).** Para seguir una curva de radio $R$ a velocidad $v$, el coche necesita girar con $w = v/R$. Si el giro saliera solo de un proporcional, $`w = k_p\,e`$, el error necesario para tomar la curva sería $e = v/(k_p R)$: crece con la velocidad, y en las curvas cerradas acaba superando el ancho de la imagen.
 
-Con el pure pursuit, el giro es proporcional a la velocidad y al error del punto adelantado. Igualando $K_{PP}\,v\,e_{sup} = v/R$, la velocidad se cancela:
+Con el pure pursuit, el giro es proporcional a la velocidad y al error del punto adelantado. Igualando $`K_{PP}\,v\,e_{sup} = v/R`$, la velocidad se cancela:
 
-$$
+```math
 e_{sup} = \frac{1}{K_{PP}\,R}
-$$
+```
 
 El error que necesita el coche para tomar una curva ya no depende de la velocidad. Así puedo ir más rápido en las curvas sin que la línea se salga de la imagen.
 
-**Límite de velocidad en el pure pursuit ($V_{PP,max} = 26$).** La ganancia efectiva del pure pursuit es $K_{PP}\,v$: cuanto más rápido, más agresivo es el giro. Limito la velocidad que entra en este término a 26 para que, en las rectas rápidas, el giro no gane más fuerza.
+**Límite de velocidad en el pure pursuit ($V_{PP,max} = 26$).** La ganancia efectiva del pure pursuit es $`K_{PP}\,v`$: cuanto más rápido, más agresivo es el giro. Limito la velocidad que entra en este término a 26 para que, en las rectas rápidas, el giro no gane más fuerza.
 
 **PD (corrección y amortiguamiento).** El proporcional sobre la imagen completa corrige las desviaciones laterales que el punto adelantado no ve, y el derivativo amortigua los cambios bruscos. Tienen ganancias pequeñas porque su papel no es seguir la curva, sino corregir.
 
@@ -198,14 +198,14 @@ Los primeros 4,5 s de la vuelta. El coche sale a 35 y, en cuanto la franja lejan
 - **Tiempo de vuelta: unos 19 s** (19,00 s en la captura del principio y 19,43 s en la vuelta grabada para la telemetría), sin salirse de la pista.
 - **Velocidad media: 22,5; velocidad máxima: 34,8.**
 
-Repartiendo la vuelta según la curvatura de la línea por delante ($|e_{sup}|$):
+Repartiendo la vuelta según la curvatura de la línea por delante, medida con el valor absoluto del error de anticipación:
 
-| Tramo | % del tiempo | Velocidad media |
-| :--- | :--- | :--- |
-| Recta ($|e_{sup}| < 40$) | 31 % | 27,4 |
-| Curva suave (40–80) | 23 % | 24,7 |
-| Curva media (80–120) | 16 % | 21,1 |
-| Curva cerrada y chicane (> 120) | 30 % | 16,7 |
+| Tramo | Error de anticipación | % del tiempo | Velocidad media |
+| :--- | :--- | :--- | :--- |
+| Recta | menos de 40 px | 31 % | 27,4 |
+| Curva suave | 40–80 px | 23 % | 24,7 |
+| Curva media | 80–120 px | 16 % | 21,1 |
+| Curva cerrada y chicane | más de 120 px | 30 % | 16,7 |
 
 **Limitaciones:**
 
