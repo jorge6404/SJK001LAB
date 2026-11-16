@@ -3,7 +3,6 @@ import HAL
 import Frequency
 
 import cv2
-import time
 
 import rclpy
 from std_msgs.msg import Float64
@@ -28,89 +27,77 @@ def publicar(pub, valor):
     msg.data = float(valor)
     pub.publish(msg)
 
-# initial velocities
-V_MAX = 30
-V_MIN = 10
-K_V = 0.06
-K_V_SUP = 0.06
-V_REF = 10
-v = V_MIN
-w = 0
+def centroide_x(mascara):
+    M = cv2.moments(mascara)
+    return M["m10"] / M["m00"] if M["m00"] != 0 else None
 
-CONTROLADOR = "PID"
+# --- Velocidad ---
+V_MAX = 35
+V_MIN = 16
+K_V = 0.01            # frenado por el error cercano
+K_V_SUP = 0.1         # frenado por la curva que viene
+ERR_ACEL = 240        # no acelerar mientras el error cercano supere esto (sigue en curva)
+
+# --- Giro ---
 REF = 320
+V_REF = 10
+K_PP = 0.0008         # pure pursuit: w = K_PP * v * err_sup (sigue la curva)
+V_PP_MAX = 26         # por encima de esta velocidad el pure pursuit no gana más
+KP_REF = 0.003        # corrección con la imagen completa
+KD_REF = 0.005        # amortiguamiento
+D_MAX = 100
 
-KP_REF = 0.011
-KI_REF = 0.0001
-KD_REF = 0.008
-
-K_FF = 0.0003
+# Franja lejana: nunca ha perdido la línea en los bags
 FILA_SUP_INI = 240
 FILA_SUP_FIN = 280
 
-I = 0
+v = V_MIN
+D = 0
+err = 0
+err_sup = 0
 err_anterior = 0
+cX = 0
+cX_sup = None
 cX_anterior = None
+kp, kd = KP_REF, KD_REF
 
 while True:
     Frequency.tick()
 
     imagen = HAL.getImage()
     hsv = cv2.cvtColor(imagen, cv2.COLOR_BGR2HSV)
-    red_mask = cv2.inRange(hsv, (0, 125, 125), (30, 255, 255))
+    mascara = cv2.inRange(hsv, (0, 125, 125), (30, 255, 255))
 
-    M = cv2.moments(red_mask)
-    if M["m00"] != 0:
-        cX = M["m10"] / M["m00"]
-        cY = M["m01"] / M["m00"]
-    else:
-        cX, cY = 0, 0
+    cX_nuevo = centroide_x(mascara)
+    cX_sup_nuevo = centroide_x(mascara[FILA_SUP_INI:FILA_SUP_FIN, :])
 
-    M_sup = cv2.moments(red_mask[FILA_SUP_INI:FILA_SUP_FIN, :])
-    if M_sup["m00"] != 0:
-        cX_sup = M_sup["m10"] / M_sup["m00"]
-    else:
-        cX_sup = None
-
-    if cX > 0 and cX != cX_anterior:
-        cX_anterior = cX
+    # El controlador solo se actualiza con un frame nuevo (cámara ~22 fps)
+    if cX_nuevo is not None and cX_nuevo != cX_anterior:
+        cX = cX_anterior = cX_nuevo
         err = REF - cX
 
-        if cX_sup is not None:
+        # si la franja lejana pierde la línea se mantiene el último valor
+        if cX_sup_nuevo is not None:
+            cX_sup = cX_sup_nuevo
             err_sup = REF - cX_sup
-        else:
-            err_sup = 0
 
+        # Velocidad: frena de golpe; acelera suave y solo al salir de la curva
         v_obj = max(V_MIN, V_MAX - K_V * abs(err) - K_V_SUP * abs(err_sup))
         if v_obj < v:
             v = v_obj
-        else:
-            v = 0.9 * v + 0.1 * v_obj
-        escala = V_REF / v
-        kp = KP_REF * escala
-        ki = KI_REF * escala
-        kd = KD_REF * escala
+        elif abs(err) < ERR_ACEL:
+            v = 0.8 * v + 0.2 * v_obj
         HAL.setV(v)
 
-        I += err
-        I = max(-20000, min(20000, I))
-    I += err
-    I = max(-20000, min(20000, I))
-    D = err - err_anterior
-    err_anterior = err
+        escala = V_REF / v
+        kp, kd = KP_REF * escala, KD_REF * escala
 
-    P_t, I_t, D_t = kp * err, ki * I, kd * D
+        D = max(-D_MAX, min(D_MAX, err - err_anterior))
+        err_anterior = err
 
-    FF_t = K_FF * v * err_sup
-
-    match CONTROLADOR:
-        case "P":   w = P_t
-        case "PD":  w = P_t + D_t
-        case "PI":  w = P_t + I_t
-        case "PID": w = P_t + I_t + D_t
-
-    w = w + FF_t
-
+    PP_t = K_PP * min(v, V_PP_MAX) * err_sup
+    P_t, D_t = kp * err, kd * D
+    w = PP_t + P_t + D_t
     HAL.setW(w)
 
     # --- publicar para PlotJuggler ---
@@ -119,10 +106,10 @@ while True:
     publicar(pub_err, err)
     publicar(pub_w, w)
     publicar(pub_p, P_t)
-    publicar(pub_i, I_t)
+    publicar(pub_i, 0)
     publicar(pub_d, D_t)
     publicar(pub_v, v)
     publicar(pub_sup, cX_sup if cX_sup is not None else 0)
-    publicar(pub_ff, FF_t)
+    publicar(pub_ff, PP_t)
 
     WebGUI.showImage(imagen)
